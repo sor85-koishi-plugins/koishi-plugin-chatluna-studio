@@ -2,6 +2,8 @@
 
 模型请求在 ChatLuna 的公共 fetch 边界上被采集（[ADR-0005](./0005-wrap-chatluna-fetch-for-model-request-records.md)），那一层看不到任何会话信息。归属因此来自另一个来源：ChatLuna 与 chatluna-character 自己发出的对话生命周期事件（`chatluna/before-chat`、`after-chat`、`after-chat-error`、`chatluna_character/before-chat`、`after-chat`），它们带着触发这轮对话的 Koishi session，而一轮对话里的全部模型请求都发生在开始与结束之间。
 
+chatluna-character 的 `after-chat` 只在成功路径触发；模型异常、无回复提前返回等路径最终都会进入 collect 回调最外层的 `releaseResponseLock(session)`。Studio 在每次 Character `before-chat` 时懒解析当前服务，透明观察这个公开方法的入口，并在原方法唤醒等待者之前同步结束该 session 对应的精确开始代次。观察器不伪造 `after-chat`，不把单次 fetch 或模型调用当成整轮终态，也不用超时猜测结束；通知异常不得改变上游方法的 `this`、参数、返回值或抛错。服务不作为注入声明，避免 Character 后装或重载时连带重建 Studio 与内存记录库。
+
 **恰好一轮在跑时才归属。** 群聊高峰期多轮并发时，fetch 边界上无法分辨这次请求属于哪一轮，此时记成未归属。错误的归属比明确的未归属贵得多：它会同时让预设证据定位（[ADR-0011](./0011-edit-upstream-presets-and-link-runtime-evidence.md)）、同会话轨迹聚合（[ADR-0007](./0007-derive-model-request-trajectories-on-read.md)）与会话筛选一起说谎，而用户没有任何手段发现这条记录挂错了会话。
 
 **一轮对话共享一个交互标识。** 工具调用循环里一轮对话会发出多次模型请求，交互标识让它们在轨迹里聚成一组；chatluna-character 与核心链路可能为同一轮各报一次开始事件，后一次只刷新会话实体，不换标识。

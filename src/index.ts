@@ -1,4 +1,5 @@
 import { Context, Schema } from 'koishi'
+import { observeCharacterTurnCompletion } from './chatluna/character-turn-completion'
 import { archiveChatLunaModelRequestError } from './chatluna/error'
 import { ChatLunaSessionTracker } from './chatluna/session-tracker'
 import { linkChatLunaUsageRequest, type ChatLunaUsageLookup } from './chatluna/usage'
@@ -11,6 +12,7 @@ import type { StudioAppearance, StudioPersistenceMode, StudioPersistenceStatus }
 
 export * from './console'
 export * from './console-contract'
+export * from './chatluna/character-turn-completion'
 export * from './chatluna/error'
 export * from './chatluna/session-tracker'
 export * from './chatluna/usage'
@@ -117,6 +119,10 @@ export function apply(ctx: Context, config: Config) {
         if (conversationId) archiveChatLunaModelRequestError(modelRequests, error, { conversationId })
       },
     })
+    const disposeCharacterTurnCompletion = observeCharacterTurnCompletion(inner, (session) => {
+      sessions.finishCharacterTurn(session)
+      presetSnapshots.finishCharacterTurn(session)
+    })
     const presets = new StudioPresetService({ baseDir: inner.baseDir, modelRequests })
     const getPersistenceStatus = (): StudioPersistenceStatus => {
       if (config.persistenceMode !== 'database') {
@@ -164,6 +170,7 @@ export function apply(ctx: Context, config: Config) {
     })
     inner.on('dispose', () => {
       disposeCollector()
+      disposeCharacterTurnCompletion()
       presetSnapshots.dispose()
       sessions.dispose()
       // Koishi 的 dispose 不可等待（cordis scope.reset 不 await disposer），
