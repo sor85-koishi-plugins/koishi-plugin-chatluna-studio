@@ -51,7 +51,8 @@ interface PresetRuntimeEventRegistrar {
 export class PresetRuntimeSnapshotTracker {
   private readonly active = new Map<string, ActiveTurn>()
   private readonly coreTurnKeys = new Map<string, Set<string>>()
-  private readonly characterSessionTurnKeys = new WeakMap<object, Set<string>>()
+  /** Character 同一 session 上的开始代次按顺序保存，终态只能删除与自己对应的快照。 */
+  private readonly characterSessionTurnKeys = new WeakMap<object, string[]>()
   private readonly disposers: Array<() => void> = []
   private nextCoreTurn = 1
   private nextCharacterTurn = 1
@@ -90,26 +91,31 @@ export class PresetRuntimeSnapshotTracker {
       this.active.set(key, { target, turnId, snapshot })
       const session = record?.session
       if (session && typeof session === 'object') {
-        const keys = this.characterSessionTurnKeys.get(session) ?? new Set<string>()
-        keys.add(key)
+        const keys = this.characterSessionTurnKeys.get(session) ?? []
+        keys.push(key)
         this.characterSessionTurnKeys.set(session, keys)
       }
     }))
     this.disposers.push(on('chatluna_character/after-chat', (payload) => {
       const record = readRecord(payload)
-      const target = this.resolveSession(record?.session)
-      if (!target) return
       const session = record?.session
-      const sessionKeys = session && typeof session === 'object' ? this.characterSessionTurnKeys.get(session) : undefined
-      if (session && typeof session === 'object' && sessionKeys?.size === 1) {
-        const [directKey] = sessionKeys
-        if (directKey) this.active.delete(directKey)
-        this.characterSessionTurnKeys.delete(session)
-        return
-      }
+      if (this.finishCharacterTurn(session)) return
+      const target = this.resolveSession(session)
+      if (!target) return
       const matches = [...this.active].filter(([, turn]) => turn.snapshot.kind === 'character' && sameTarget(turn.target, target))
       if (matches.length === 1) this.active.delete(matches[0]![0])
     }))
+  }
+
+  /** Character 的 release 终态只删除该 session 最早尚未完成的快照代次。 */
+  finishCharacterTurn(session: unknown): boolean {
+    if (!session || typeof session !== 'object') return false
+    const keys = this.characterSessionTurnKeys.get(session)
+    const key = keys?.shift()
+    if (!key) return false
+    if (!keys?.length) this.characterSessionTurnKeys.delete(session)
+    this.active.delete(key)
+    return true
   }
 
   getActiveSnapshots(target: PresetRuntimeSessionTarget): PresetRuntimeSnapshot[] {

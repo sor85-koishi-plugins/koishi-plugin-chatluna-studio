@@ -43,6 +43,11 @@ interface TrackedChatLunaTurn extends ChatLunaTurn {
   virtual: boolean
 }
 
+interface CharacterTurnToken {
+  key: string
+  turn: TrackedChatLunaTurn
+}
+
 interface ChatLunaSessionEventRegistrar {
   (event: 'chatluna/before-chat', listener: (
     conversationId: string,
@@ -169,15 +174,17 @@ export class ChatLunaSessionTracker {
    * 都没有，只有这张映射能把它还原成具体的（机器人，会话）。
    */
   private readonly coreKeys = new Map<string, Set<string>>()
+  /** Character 的 session 对应到精确开始代次；失败终态只能收掉自己，不能按目标误删后继轮。 */
+  private readonly characterTurns = new WeakMap<object, CharacterTurnToken[]>()
   private readonly disposers: Array<() => void> = []
 
   constructor(ctx: Context, private readonly options: ChatLunaSessionTrackerOptions = {}) {
     const on = ctx.on.bind(ctx) as unknown as ChatLunaSessionEventRegistrar
     this.disposers.push(on('chatluna/before-chat', (conversationId, _message, _variables, _chatInterface, session) => {
-      const key = this.begin(session)
-      if (!key) return
+      const started = this.begin(session)
+      if (!started) return
       const keys = this.coreKeys.get(conversationId) ?? new Set<string>()
-      keys.add(key)
+      keys.add(started.key)
       this.coreKeys.set(conversationId, keys)
     }))
     this.disposers.push(on('chatluna/after-chat', (conversationId, _source, _response, _variables, _chatInterface, session) => {
@@ -190,10 +197,11 @@ export class ChatLunaSessionTracker {
       this.finishCore(conversationId)
     }))
     this.disposers.push(on('chatluna_character/before-chat', (payload) => {
-      this.begin(readRecord(payload)?.session)
+      this.beginCharacter(readRecord(payload)?.session)
     }))
     this.disposers.push(on('chatluna_character/after-chat', (payload) => {
-      this.finish(readRecord(payload)?.session)
+      const session = readRecord(payload)?.session
+      if (!this.finishCharacterTurn(session)) this.finish(session)
     }))
   }
 
@@ -231,25 +239,49 @@ export class ChatLunaSessionTracker {
     return this.turns.size
   }
 
+  /**
+   * 从 Character 的真实 finally 边界精确收掉对应开始代次。
+   *
+   * 同一目标的新一轮可能已覆盖活动表；此时过期 release 只消费自己的 token，不删除后继轮。
+   */
+  finishCharacterTurn(session: unknown): boolean {
+    if (!session || typeof session !== 'object') return false
+    const tokens = this.characterTurns.get(session)
+    const token = tokens?.shift()
+    if (!token) return false
+    if (!tokens?.length) this.characterTurns.delete(session)
+    if (this.turns.get(token.key) === token.turn) this.turns.delete(token.key)
+    return true
+  }
+
   dispose(): void {
     for (const dispose of this.disposers.splice(0)) dispose()
     this.turns.clear()
     this.coreKeys.clear()
   }
 
-  private begin(session: unknown): string | undefined {
+  private beginCharacter(session: unknown): void {
+    const started = this.begin(session)
+    if (!started || !session || typeof session !== 'object') return
+    const tokens = this.characterTurns.get(session) ?? []
+    tokens.push(started)
+    this.characterTurns.set(session, tokens)
+  }
+
+  private begin(session: unknown): CharacterTurnToken | undefined {
     const entities = readStudioSessionEntities(session)
     if (!entities) return
     const key = turnKey(entities)
     // chatluna-character 与核心链路可能为同一轮各报一次；后一次只刷新实体，不换交互标识，
     // 否则同一轮的模型请求会被拆进两个交互里。
     const existing = this.turns.get(key)
-    this.turns.set(key, {
+    const turn = {
       entities,
       interactionId: existing?.interactionId ?? Random.id(),
       virtual: isVirtualOneBotSession(session),
-    })
-    return key
+    }
+    this.turns.set(key, turn)
+    return { key, turn }
   }
 
   private finish(session: unknown): void {
