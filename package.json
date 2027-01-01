@@ -20,10 +20,10 @@
     "lib",
     "dist"
   ],
-  "homepage": "https://github.com/Sor85/koishi-plugin-chatluna-studio",
+  "homepage": "https://github.com/sor85-koishi-plugins/koishi-plugin-chatluna-studio",
   "repository": {
     "type": "git",
-    "url": "https://github.com/Sor85/koishi-plugin-chatluna-studio.git"
+    "url": "https://github.com/sor85-koishi-plugins/koishi-plugin-chatluna-studio.git"
   },
   "license": "MIT",
   "scripts": {

@@ -26,7 +26,7 @@
 
 - 轨迹功能的设计灵感来源于 [DeepSeek Harness（dsh）](https://github.com/deepseek-ai/deepseek-harness)。
 - 请求体与响应体的样式来源于 [Axonhub](https://github.com/looplj/axonhub)。
-- 界面与领域实现从 [koishi-plugin-chatluna-sandbox](https://github.com/Sor85/koishi-plugin-chatluna-sandbox) 抽离而来；那个插件在模拟 QQ 环境里做同一件事，本插件面向真实 OneBot。
+- 界面与领域实现从 [koishi-plugin-chatluna-sandbox](https://github.com/sor85-koishi-plugins/koishi-plugin-chatluna-sandbox) 抽离而来；那个插件在模拟 QQ 环境里做同一件事，本插件面向真实 OneBot。
 
 ## 开发
 
